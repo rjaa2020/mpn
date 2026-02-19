@@ -1,5 +1,7 @@
 import logging
 
+import torch 
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.animation import FuncAnimation
@@ -60,40 +62,97 @@ task_names = {
 
 
 def plot_acc(load_idx_names, tasks, accs, n_trials):
+    """
+    accs shape expected: (n_load, n_tasks, n_trials)
+    """
     plt.rcParams["font.family"] = "DejaVu Sans"
-    plt.rcParams.update({"font.size": 28})
-    # load_colors = (c_vals[5], c_vals[3])
-    # load_colors = (c_vals[5], c_vals[3], c_vals_dl[8], "#ecc94b", c_vals[6], c_vals[2])
+    plt.rcParams.update({
+        "font.size": 18,
+        "axes.labelsize": 20,
+        "axes.titlesize": 20,
+        "xtick.labelsize": 16,
+        "ytick.labelsize": 16,
+        "legend.fontsize": 14,
+        "axes.linewidth": 1.2,
+    })
 
-    _, ax1 = plt.subplots(1, 1, figsize=(24, 16))
+    n_load = len(load_idx_names)
+    n_tasks = len(tasks)
 
-    bar_width = 0.8 / len(load_idx_names)
-    for load_idx, _ in enumerate(load_idx_names):
-        ax1.bar(
-            np.arange(len(tasks))
-            + bar_width * (load_idx - len(load_idx_names) / 2 + 0.5),
-            np.mean(accs[load_idx], axis=-1),
-            bar_width,
-            # color=load_colors[load_idx],
-            label=load_idx_names[load_idx],
+    # Mean over trials
+    mean_acc = np.mean(accs, axis=-1)  # (n_load, n_tasks)
+
+    # SEM over trials (if n_trials>1)
+    if n_trials is None:
+        n_trials = accs.shape[-1]
+    if n_trials > 1:
+        sem_acc = np.std(accs, axis=-1, ddof=1) / np.sqrt(n_trials)
+    else:
+        sem_acc = np.zeros_like(mean_acc)
+
+    fig, ax = plt.subplots(1, 1, figsize=(max(10, 1.6 * n_tasks), 6.5))
+
+    x = np.arange(n_tasks)
+
+    # Make grouped bars with reasonable spacing
+    group_width = 0.82
+    bar_width = group_width / n_load
+    offsets = (np.arange(n_load) - (n_load - 1) / 2.0) * bar_width
+
+    # Use an automatic colormap (colorblind-friendly)
+    cmap = plt.get_cmap("tab10" if n_load <= 10 else "tab20")
+    colors = [cmap(i % cmap.N) for i in range(n_load)]
+
+    for i in range(n_load):
+        ax.bar(
+            x + offsets[i],
+            mean_acc[i] * 100,
+            width=bar_width * 0.95,
+            yerr=sem_acc[i] if n_trials > 1 else None,
+            capsize=3 if n_trials > 1 else 0,
+            linewidth=0.8,
+            edgecolor=(0, 0, 0, 0.25),
+            color=colors[i],
+            label=load_idx_names[i],
+            zorder=3,
         )
 
-    ax1.set_xticks(np.arange(len(tasks)))
-    ax1.set_xticklabels(
-        [task_names[task] for task in tasks], rotation=45, ha="right", fontsize=36
-    )
+    # X labels
+    ax.set_xticks(x)
+    # task_names must exist in your module; fall back to raw task if not
+    try:
+        labels = [task_names[t] for t in tasks]
+    except NameError:
+        labels = list(tasks)
 
-    ax1.set_ylim((0.4, 1.2))
-    ax1.set_yticks((0.5, 0.6, 0.7, 0.8, 0.9, 1.0))
-    ax1.set_yticklabels((0.5, None, None, None, None, 1.0), fontsize=36)
-    ax1.set_ylabel("Accuracy")
-    ax1.legend(fontsize=36)
+    ax.set_xticklabels(labels, rotation=35, ha="right")
 
-    for it in range(0, len(tasks), 2):
-        ax1.axvline(it, color="grey", alpha=0.2, zorder=-1)
+    # Y axis formatting: accuracy is naturally [0,1]
+    ax.set_ylabel("Accuracy")
+    ax.set_ylim(0.0, 1.05 * 100)
+    ax.set_yticks(np.linspace(0, 100, 6))
 
-    # jetplot.breathe(ax=ax1)
-    plt.tight_layout()
+    # Subtle gridlines (much cleaner than vertical dividers)
+    ax.grid(axis="y", alpha=0.25, linewidth=1.0, zorder=0)
+    ax.grid(axis="x", visible=False)
+
+    # Clean spines
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    # Legend: put outside if many entries
+    if n_load <= 4:
+        ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    else:
+        ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0), ncol=1)
+
+    # Optional: annotate n_trials
+    if n_trials > 1:
+        ax.set_title(f"NeuroGym accuracy (mean ± SEM over {n_trials} trials)")
+    else:
+        ax.set_title("NeuroGym accuracy")
+
+    fig.tight_layout()
     savefig("./figures", "ngym_accs", "pdf")
 
 
@@ -104,50 +163,112 @@ Parameters:
 """
 
 
-def plot_norm_dm(net_type, db, batch, save_dir, save_name, task):
+def plot_norm_dm(net_type, db, batch, save_dir, save_name, task,
+                 n_batch=2,
+                 jitter_std=0.00,
+                 seed=0,
+                 max_points=5000):
+    """
+    PCA visualization of modulation patterns at cue times for ContextDecisionMaking-v0.
+
+    db["M"] expected shape: [B, T, Nh, Nx] (for FreeNet)
+    batch[1] is assumed to be label-like tensor where non-zero indicates cue times.
+
+    Args:
+        n_batch: number of batches (B) to plot from the front.
+        jitter_std: std of Gaussian jitter applied in PCA space (0 disables).
+        seed: RNG seed for jitter/subsampling reproducibility.
+        max_points: if too many points, subsample for readability/perf.
+    """
     assert task in ["ContextDecisionMaking-v0"]
-    plt.clf()
+
     plt.rcParams["font.family"] = "DejaVu Sans"
-    n_batch = 2
-    if net_type == "FreeNet":
-        M_hist = db["M"][:n_batch]  # shape: [B, T, Nh, Nx]
-    elif net_type in ["HebbNet_M", "GRU"]:
-        raise NotImplementedError("plot norm not implemented for HebbNet_M")
-    cue_time = (
-        np.nonzero(batch[1][:n_batch, :])[:, :2].cpu().numpy()
-    )  # when label is non-zero, it is a cue time
-    # cue_time = cue_time[0:1, :]
-    patterns = (
-        M_hist[cue_time[:, 0], cue_time[:, 1], :, :]
-        .squeeze()
-        .reshape(-1, M_hist.shape[-1])
-    )
-    # cluster = cue_time[:, 0]
-    cluster = np.arange(cue_time.shape[0])
-    cluster = np.repeat(cluster, M_hist.shape[2])
-    pca = PCA(n_components=2)
-    pca.fit(patterns)
-    patterns_pca = pca.transform(patterns)
-    patterns_pca = patterns_pca + np.random.normal(0, 0.01, patterns_pca.shape)
-    # for i in range(n_batch):
-    #     plt.scatter(
-    #         patterns_pca[cluster == i, 0],
-    #         patterns_pca[cluster == i, 1],
-    #         s=10,
-    #     )
-    # breakpoint()
-    plt.scatter(
+
+    if net_type != "FreeNet":
+        raise NotImplementedError(f"plot_norm_dm not implemented for net_type={net_type}")
+
+    # Extract M history
+    M_hist = db["M"][:n_batch]  # [B, T, Nh, Nx]
+
+    # Cue times: where label != 0 (assumes batch[1] is [B, T, ...] or [B, T])
+    # You used batch[1][:n_batch, :] so we keep the same convention.
+    cue_idx = torch.nonzero(batch[1][:n_batch, :] != 0, as_tuple=False)
+    # cue_idx columns: [batch_index, time_index]
+    cue_idx = cue_idx[:, :2].cpu().numpy()
+
+    if cue_idx.shape[0] == 0:
+        # Nothing to plot; still create an empty figure for debugging consistency.
+        fig, ax = plt.subplots(figsize=(7.5, 6))
+        ax.text(0.5, 0.5, "No cue events found (label != 0).",
+                ha="center", va="center", transform=ax.transAxes)
+        ax.set_axis_off()
+        fig.tight_layout()
+        savefig(save_dir, save_name, "png")
+        plt.close(fig)
+        return
+
+    # Build patterns: for each cue (b,t), take M[b,t,:,:] -> [Nh, Nx]
+    # Stack across cues => [n_cues*Nh, Nx]
+    patterns_list = []
+    cluster_list = []
+    for k, (b, t) in enumerate(cue_idx):
+        pat = M_hist[b, t, :, :].reshape(M_hist.shape[2], M_hist.shape[3])  # [Nh, Nx]
+        patterns_list.append(pat)
+        cluster_list.append(np.full((pat.shape[0],), k, dtype=int))  # one cluster per cue event
+
+    patterns = np.vstack(patterns_list)           # [N, Nx]
+    cluster = np.concatenate(cluster_list)        # [N]
+
+    # Optional subsampling for readability
+    rng = np.random.default_rng(seed)
+    if patterns.shape[0] > max_points:
+        idx = rng.choice(patterns.shape[0], size=max_points, replace=False)
+        patterns = patterns[idx]
+        cluster = cluster[idx]
+
+    # PCA
+    pca = PCA(n_components=2, random_state=seed)
+    patterns_pca = pca.fit_transform(patterns)
+
+    # Optional jitter in PCA space (deterministic)
+    if jitter_std and jitter_std > 0:
+        patterns_pca = patterns_pca + rng.normal(0, jitter_std, size=patterns_pca.shape)
+
+    # Plot
+    fig, ax = plt.subplots(figsize=(8.0, 6.5), dpi=120)
+
+    sc = ax.scatter(
         patterns_pca[:, 0],
         patterns_pca[:, 1],
-        s=10,
-        c=cluster.flatten(),
-        cmap="Set1",
-        alpha=0.5,
-        marker=".",
+        s=45,
+        c=cluster,
+        cmap="tab20",      # better for many discrete clusters than Set1
+        alpha=0.65,
+        linewidths=0,
+        marker="o",
+        rasterized=True,   # makes large scatters lighter in vector backends
     )
-    # plt.xlim(-3, 3)
-    # plt.ylim(-3, 3)
+
+    # Labels with explained variance
+    evr = pca.explained_variance_ratio_
+    ax.set_xlabel(f"PC1 ({evr[0]*100:.1f}%)")
+    ax.set_ylabel(f"PC2 ({evr[1]*100:.1f}%)")
+
+    # Title that encodes context
+    ax.set_title(f"{task}: cue-time M patterns (n_batch={n_batch}, cues={cue_idx.shape[0]})")
+
+    # Clean styling
+    ax.grid(alpha=0.25, linewidth=1.0)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    # Colorbar (cluster = cue index)
+    cbar = fig.colorbar(sc, ax=ax, pad=0.02, fraction=0.05)
+    cbar.set_label("Cue event index", rotation=90)
+
+    fig.tight_layout()
     savefig(save_dir, save_name, "png")
+    plt.close(fig)
 
 
 def plot_norm_readysetgo(net_type, db, batch, raw_input, save_dir, save_name):

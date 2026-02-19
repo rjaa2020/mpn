@@ -117,7 +117,7 @@ def train_network_ngym(
 
 # All supervised tasks:
 tasks = (
-    # "ContextDecisionMaking-v0",
+    "ContextDecisionMaking-v0",
     # "DelayComparison-v0",
     # ## "DelayMatchCategory-v0",
     # "DelayMatchSample-v0",
@@ -134,7 +134,7 @@ tasks = (
     # "PerceptualDecisionMakingDelayResponse-v0",
     # "ProbabilisticReasoning-v0",
     ## "PulseDecisionMaking-v0",
-    "ReadySetGo-v0",
+    # "ReadySetGo-v0",
     # "SingleContextDecisionMaking-v0",
 )
 
@@ -206,10 +206,14 @@ def get_args():
         help="type of Hebbian plasticity.",
     )
     parser.add_argument(
-        "--plot_acc", action="store_true", help="whether to plot accuracy."
+        "--plot_acc", 
+        action="store_true", 
+        help="whether to plot accuracy."
     )
     parser.add_argument(
-        "--plot_norm", action="store_true", help="whether to plot norms."
+        "--plot_norm", 
+        action="store_true", 
+        help="whether to plot norms."
     )
     parser.add_argument(
         "--plot_patterns_gif",
@@ -246,7 +250,7 @@ def main():
 
         env = dataset.env
         ob_size = env.observation_space.shape[0]
-        act_size = env.action_space.n.item()
+        act_size = int(env.action_space.n)
 
         logging.info("Task {}: {}".format(task_idx, task))
         logging.info(
@@ -293,7 +297,7 @@ def main():
 
             env = dataset_params["dataset"].env
             ob_size = env.observation_space.shape[0]
-            act_size = env.action_space.n.item()
+            act_size = int(env.action_space.n)
 
             net_params = {
                 "netType": net_type,  # HebbNet, HebbNet_M, VanillaRNN, GRU, rHebbNet, rHebbNet_M, GHU, GHU_M, FreeNet, nnLSTM
@@ -364,6 +368,7 @@ def main():
     ############
     if args.skip_eval or train:
         return
+    
     load_root_start = args.save_path
 
     # n_trials = 5 # For main text figure
@@ -434,7 +439,6 @@ def main():
                         net_type = "MPN"
                     if net_type == "FreeNet":
                         net_type = "HPN"
-                    # load_idx_names.append(fr"{net_type} $\eta$ {eta_type} $\lambda$ {lam_type} {freeze_type}")
                     if eta_type == "scalar":
                         eta_type = "uniform"
                     if lam_type == "scalar":
@@ -506,6 +510,7 @@ def main():
             logging.info(
                 "  Acc: {:.3f}".format(np.mean(accs[load_idx, task_idx, :], axis=-1))
             )
+            
     if args.plot_acc:
         plot_acc(load_idx_names, tasks, accs, n_trials)
 
