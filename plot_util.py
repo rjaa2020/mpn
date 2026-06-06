@@ -109,10 +109,10 @@ def plot_norm_dm(net_type, db, batch, save_dir, save_name, task):
     plt.clf()
     plt.rcParams["font.family"] = "DejaVu Sans"
     n_batch = 2
-    if net_type == "FreeNet":
+    if net_type in ("FreeNet", "HPN"):
         M_hist = db["M"][:n_batch]  # shape: [B, T, Nh, Nx]
-    elif net_type in ["HebbNet_M", "GRU"]:
-        raise NotImplementedError("plot norm not implemented for HebbNet_M")
+    elif net_type in ("HebbFF", "MPN"):
+        raise NotImplementedError("plot norm not implemented for HebbFF/MPN")
     cue_time = (
         np.nonzero(batch[1][:n_batch, :])[:, :2].cpu().numpy()
     )  # when label is non-zero, it is a cue time
@@ -155,10 +155,10 @@ def plot_norm_readysetgo(net_type, db, batch, raw_input, save_dir, save_name):
     plt.rcParams["font.family"] = "DejaVu Sans"
     n_batch = 1
     raw_input = raw_input[:n_batch]
-    if net_type == "FreeNet":
+    if net_type in ("FreeNet", "HPN"):
         M_hist = db["M"][:n_batch].cpu().numpy()  # shape: [B, T, Nhidden, Ninput]
-    elif net_type in ["HebbNet_M", "GRU"]:
-        raise NotImplementedError("plot norm not implemented for HebbNet_M")
+    elif net_type in ("HebbFF", "MPN"):
+        raise NotImplementedError("plot norm not implemented for HebbFF/MPN")
     # breakpoint()
     # raw_input shape: [B, T, 3]
     ready_time = np.nonzero(raw_input[:n_batch, :, 1])[1]
@@ -196,13 +196,11 @@ def plot_norm_readysetgo(net_type, db, batch, raw_input, save_dir, save_name):
 
 def plot_pattern_gif(net_type, db, batch, save_dir, save_name):
     plt.rcParams["font.family"] = "DejaVu Sans"
-    if net_type in ["GRU"]:
-        return
     n_batch = 1
-    if net_type == "FreeNet":
+    if net_type in ("FreeNet", "HPN"):
         M_hist = db["M"][:n_batch]  # shape: [B, T, Nh, Nx]
-    elif net_type == "HebbNet_M":
-        raise NotImplementedError("plot pattern gif not implemented for HebbNet_M")
+    elif net_type in ("HebbFF", "MPN"):
+        raise NotImplementedError("plot pattern gif not implemented for HebbFF/MPN")
     T = M_hist.shape[1]
     fig = plt.figure()
 

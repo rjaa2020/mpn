@@ -175,7 +175,8 @@ def get_args():
     parser.add_argument(
         "--net_type",
         type=str,
-        default="FreeNet",
+        default="HPN",
+        choices=["HPN", "MPN", "HebbFF"],
         help="type of network used during training, ignored when eval.",
     )
     parser.add_argument(
@@ -296,7 +297,7 @@ def main():
             act_size = env.action_space.n.item()
 
             net_params = {
-                "netType": net_type,  # HebbNet, HebbNet_M, VanillaRNN, GRU, rHebbNet, rHebbNet_M, GHU, GHU_M, FreeNet, nnLSTM
+                "netType": net_type,  # HPN, MPN, HebbFF
                 "n_inputs": ob_size,  # input dim
                 "n_hidden": 100,  # hidden dim
                 "n_outputs": act_size,  # output dim
@@ -370,17 +371,10 @@ def main():
     n_trials = 1  # For eta > 0 and eta < 0 figure
 
     load_types = [
-        # "GRU/GRU[10,100,{}]_train=seq_inf_task={}_{}len",
-        "scalar/FreeNet/FreeNet[10,100,{}]_train=seq_inf_task={}_{}len",
-        "eta_scalar_lam_mat/FreeNet/FreeNet[10,100,{}]_train=seq_inf_task={}_{}len",
-        "eta_mat_lam_scalar/FreeNet/FreeNet[10,100,{}]_train=seq_inf_task={}_{}len",
-        "matrix/FreeNet/FreeNet[10,100,{}]_train=seq_inf_task={}_{}len",
-        # "input/matrix/FreeNet/FreeNet[10,100,{}]_train=seq_inf_task={}_{}len",
-        # "scalar/HebbNet_M/HebbNet_M[10,100,{}]_train=seq_inf_task={}_{}len",
-        # "matrix/HebbNet_M/HebbNet_M[10,100,{}]_train=seq_inf_task={}_{}len",
-        # "scalar/HebbNet/HebbNet[10,100,{}]_train=seq_inf_task={}_{}len",
-        # "matrix/HebbNet/HebbNet[10,100,{}]_train=seq_inf_task={}_{}len",
-        # "freeze/scalar/HebbNet_M/HebbNet_M[10,100,{}]_train=seq_inf_task={}_{}len",
+        "scalar/{net}/{net}[10,100,{{}}]_train=seq_inf_task={{}}_{{}}len".format(net=net_type),
+        "eta_scalar_lam_mat/{net}/{net}[10,100,{{}}]_train=seq_inf_task={{}}_{{}}len".format(net=net_type),
+        "eta_mat_lam_scalar/{net}/{net}[10,100,{{}}]_train=seq_inf_task={{}}_{{}}len".format(net=net_type),
+        "matrix/{net}/{net}[10,100,{{}}]_train=seq_inf_task={{}}_{{}}len".format(net=net_type),
     ]
 
     test_set_size = 250
