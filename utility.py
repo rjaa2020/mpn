@@ -229,6 +229,37 @@ def convert_ngym_dataset(
     return trainData, masks, dataset_params
 
 
+def convert_mpntask_dataset(rule, hp, batch_size, device, mask_type="label"):
+    """
+    Generate one batch of mpn_tasks trials and return (data, mask, hp).
+
+    Bridges the mpn_tasks.py Trial format to the TensorDataset format that
+    net_utils.py's training loop expects.
+
+    mask_type:
+        "label" -- include only timesteps during the response period (argmax output > 0)
+        None    -- all timesteps included
+    """
+    from mpn_tasks import generate_trials
+
+    trial = generate_trials(rule, hp, mode="random", batch_size=batch_size)
+
+    # trial.x: [T, B, Nx] -> [B, T, Nx]
+    x = torch.tensor(trial.x, dtype=torch.float32, device=device).permute(1, 0, 2)
+    # trial.y: [T, B, Ny] -> [B, T, Ny]; argmax gives integer class index per timestep
+    y_soft = torch.tensor(trial.y, dtype=torch.float32).permute(1, 0, 2)
+    labels = y_soft.argmax(dim=-1, keepdim=True).to(torch.long).to(device)  # [B, T, 1]
+
+    n_output = trial.y.shape[-1]
+    if mask_type == "label":
+        masks = (labels > 0).expand(-1, -1, n_output).to(device)
+    else:
+        masks = torch.ones(labels.shape[0], labels.shape[1], n_output, dtype=torch.bool, device=device)
+
+    data = torch.utils.data.TensorDataset(x, labels)
+    return data, masks, hp
+
+
 def use_gpu(gpu_id: int = 0):
     num_of_gpus = torch.cuda.device_count()
     if num_of_gpus > 0:
