@@ -107,11 +107,11 @@ def save_net(
         raise ValueError("dataset_details not recognized")
 
     directory = os.path.split(filename)[0]
-    if directory != "" and not os.path.exists(directory):
-        os.makedirs(directory)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
 
     if os.path.exists(filename):
-        print("  File already exists at:", filename)
+        logging.warning("Overwriting existing parameter file: %s", filename)
         override = "Y"
         if override.upper() == "N":
             save_file = False
@@ -122,7 +122,7 @@ def save_net(
 
     if save_file:
         if verbose:
-            print("  Params filename:", filename)
+            logging.info("Saving network parameters to %s", filename)
         with open(filename, "wb") as f:
             pickle.dump(net_params, f, protocol=pickle.HIGHEST_PROTOCOL)
             pickle.dump(dataset_details, f, protocol=pickle.HIGHEST_PROTOCOL)
@@ -131,11 +131,11 @@ def save_net(
         net.reset_state()
 
         if verbose:
-            print("  State filename:", state_filename)
+            logging.info("Saving network state to %s", state_filename)
         with open(state_filename, "wb") as f:
             net.save(f)
     else:
-        print("  File not saved!")
+        logging.info("Network file not saved.")
 
 
 def load_net(filename, seed, device="cpu"):
@@ -147,7 +147,7 @@ def load_net(filename, seed, device="cpu"):
     """
     filename = filename + "_seed{}.pkl".format(seed)
 
-    logging.info(f"Loading network from {filename}")
+    logging.info("Loading network from %s", filename)
     if not os.path.exists(filename):
         raise ValueError("No file at path:", filename)
 
@@ -264,33 +264,48 @@ def convert_mpntask_dataset(rule, hp, batch_size, device, mask_type="label"):
 
 
 def use_gpu(gpu_id: int = 0):
+    if gpu_id < 0:
+        raise ValueError(f"GPU id must be non-negative, got {gpu_id}.")
     num_of_gpus = torch.cuda.device_count()
-    if num_of_gpus > 0:
-        assert gpu_id < num_of_gpus
+    if num_of_gpus > 0 and gpu_id >= num_of_gpus:
+        raise ValueError(f"GPU id {gpu_id} is invalid; found {num_of_gpus} GPU(s).")
     device = f"cuda:{gpu_id}" if torch.cuda.is_available() else "cpu"
-    print(f"Using {device} device")
+    logging.info("Using %s device", device)
     return device
 
 
 def setup_logger(save_dir, filename="stdout.txt", level=logging.INFO):
-    create_dir(save_dir)
-    handler1 = logging.StreamHandler()
-    handler2 = logging.FileHandler(os.path.join(save_dir, filename))
+    """Configure idempotent console and append-only file logging."""
+    os.makedirs(save_dir, exist_ok=True)
+    log_path = os.path.abspath(os.path.join(save_dir, filename))
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    stream_handler = logging.StreamHandler()
+    file_handler = logging.FileHandler(log_path, encoding="utf-8")
     formatter = logging.Formatter(
-        "%(levelname)s - %(filename)s:%(lineno)d - %(asctime)s - %(message)s"
+        "%(asctime)s %(levelname)s [%(name)s] %(filename)s:%(lineno)d: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
-    handler1.setFormatter(formatter)
-    handler2.setFormatter(formatter)
+    for handler in (stream_handler, file_handler):
+        handler.setFormatter(formatter)
+        handler._mpn_managed = True
+
     logger = logging.getLogger()
-    logger.addHandler(handler1)
-    logger.addHandler(handler2)
+    for handler in logger.handlers[:]:
+        if getattr(handler, "_mpn_managed", False):
+            logger.removeHandler(handler)
+            handler.close()
+
+    logger.addHandler(stream_handler)
+    logger.addHandler(file_handler)
     logger.setLevel(level)
+    logger.info("Logging to %s", log_path)
+    return logger
 
 
 def create_dir(path="./model"):
     if not os.path.exists(path):
-        print(f"Creating directory: {path}")
-        os.makedirs(path)
+        os.makedirs(path, exist_ok=True)
+        logging.debug("Created directory %s", path)
 
 
 def savefig(path="./image", filename="image", format="png", include_timestamp=True):
@@ -302,7 +317,7 @@ def savefig(path="./image", filename="image", format="png", include_timestamp=Tr
         current_time = ""
     full_path = os.path.join(path, current_time + filename + "." + format)
     plt.savefig(full_path, dpi=300, format=format)
-    logging.info(f"Saving figure to {full_path}")
+    logging.info("Saving figure to %s", full_path)
 
 
 # Plotting helpers
@@ -519,6 +534,6 @@ def plot_pattern_gif(net_type, db, batch, save_dir, save_name):
     ani = FuncAnimation(fig, update, frames=range(T), repeat=False, interval=100)
     create_dir(save_dir)
     ani.save(f"{save_dir}/{save_name}.gif", writer="imagemagick", fps=3)
-    logging.info(f"Saved gif to {save_dir}/{save_name}.gif")
+    logging.info("Saved gif to %s/%s.gif", save_dir, save_name)
     # plt.scatter(patterns_pca[:, 0], patterns_pca[:, 1], c=cluster.flatten(), cmap="viridis")
     # savefig(save_dir, save_name, "png")

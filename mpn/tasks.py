@@ -1,5 +1,6 @@
 from __future__ import division
 
+import logging
 import random
 import sys
 import time
@@ -1932,12 +1933,12 @@ def generate_trials_wrap(task_params,
     if rules is None: # Draw a rule randomly, create tuple with single rule in it
         task_params['rules_probs'] = normalize_to_one(task_params['rules_probs'])
         if verbose: 
-            print(f"task_params['rules_probs']: {task_params['rules_probs']}")
+            logging.info("Task rule probabilities: %s", task_params['rules_probs'])
         rule_idx = np.random.choice(task_params['n_rules'], p=task_params['rules_probs'])
         rules = (task_params['rules'][rule_idx],)
         rule_idxs = (rule_idx,) # Corresponding rule_idx in task_params['rules']
         if verbose:
-            print('Rule: {}'.format(rules[0]))
+            logging.info("Selected task rule: %s", rules[0])
     elif type(rules) == str: # Single rule passed in as string
         assert rule in task_params['rules']
         rules = (rules,)
@@ -2003,7 +2004,12 @@ def generate_trials_wrap(task_params,
         if seq_len > max_seq_len:
             max_seq_len = seq_len
         if verbose:
-            print('Rule {} seq_len {}, max_seq_len {}'.format(rule, seq_len, max_seq_len))
+            logging.info(
+                "Rule %s sequence length %s; current maximum %s",
+                rule,
+                seq_len,
+                max_seq_len,
+            )
         n_batches_all += trial.x.shape[1]
 
         if task_params['mask_type'] in (None,):
@@ -2060,7 +2066,7 @@ def generate_trials_wrap(task_params,
     assert not (pretraining_shift_pre > 0 and pretraining_shift > 0), "Both values are > 0, but only one or none is allowed."
 
     if verbose:
-        print(f"inputs_all paddled: {inputs_all.shape}")
+        logging.info("Padded task input shape: %s", inputs_all.shape)
 
     # Converts the data to be passed to network to torch form
     inputs_all = torch.from_numpy(inputs_all).type(torch.float).to(device) # inputs.shape
@@ -2076,7 +2082,7 @@ def generate_trials_wrap(task_params,
         masks_all = torch.tensor(masks_all, dtype=torch.float, device=device)
 
     if verbose:
-        print(f"inputs_all: {inputs_all.shape}")
+        logging.info("Final task input shape: %s", inputs_all.shape)
 
     return (inputs_all, labels_all, masks_all), (seq_lens_all, trials, rule_batch_idxs_all,)
 

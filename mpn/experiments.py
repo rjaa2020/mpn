@@ -106,7 +106,7 @@ def train_one(net_type, net_params, hp, rule, device, save, save_root):
     net_params["netType"] = net_type
     net_params["epochs"] = 0
 
-    logging.info(f"\n=== Training {net_type} on {rule} ===")
+    logging.info("\n=== Training %s on %s ===", net_type, rule)
     net = init_net(net_params, verbose=True, device=device)
 
     validData, validMask, _ = convert_mpntask_dataset(
@@ -158,7 +158,7 @@ def evaluate_all(nets, hp, rule, device, n_test=1000):
     for net_type, net in nets.items():
         db = net.evaluate_debug(testData[:], batchMask=testMask)
         accs[net_type] = float(db["acc"])
-        logging.info(f"{net_type}: acc={accs[net_type]:.3f}")
+        logging.info("%s: acc=%.3f", net_type, accs[net_type])
     return accs
 
 
@@ -180,7 +180,7 @@ def plot_acc_simple(accs, rule, save_dir="./figures/"):
     plt.tight_layout()
     fig_path = os.path.join(save_dir, f"acc_{rule}.png")
     plt.savefig(fig_path, dpi=150)
-    logging.info(f"Saved accuracy plot to {fig_path}")
+    logging.info("Saved accuracy plot to %s", fig_path)
     plt.show()
 
 
@@ -201,7 +201,8 @@ def get_context_args():
 
 def run_contextdelaydm():
     args = get_context_args()
-    setup_logger(args.save_path)
+    setup_logger(os.path.join("log", "context"))
+    logging.info("Starting context-delay experiment")
     device = use_gpu()
 
     param_type_map = {
@@ -213,7 +214,12 @@ def run_contextdelaydm():
     lam_type, eta_type = param_type_map[args.param_type]
 
     hp = build_hp(args.seed, args.rule)
-    logging.info(f"Task: {args.rule}  |  n_input={hp['n_input']}  n_output={hp['n_output']}")
+    logging.info(
+        "Task: %s  |  n_input=%s  n_output=%s",
+        args.rule,
+        hp["n_input"],
+        hp["n_output"],
+    )
 
     net_params = build_net_params(
         hp["n_input"], hp["n_output"], args.seed, lam_type, eta_type, args.lr
@@ -252,14 +258,22 @@ def run_one_seed(rule, seed, lr, save, save_path, device):
     nets = {}
     n = len(CONDITIONS)
     for i, (net_type, lam_type, eta_type, label) in enumerate(CONDITIONS, 1):
-        logging.info(f"\n[{i}/{n}] Condition: {label}  seed={seed}  (lam={lam_type}, eta={eta_type})")
+        logging.info(
+            "\n[%s/%s] Condition: %s  seed=%s  (lam=%s, eta=%s)",
+            i,
+            n,
+            label,
+            seed,
+            lam_type,
+            eta_type,
+        )
         net_params = build_net_params(
             hp["n_input"], hp["n_output"], seed, lam_type, eta_type, lr
         )
         param_tag = f"lam_{lam_type}_eta_{eta_type}"
         save_root = os.path.join(save_path, param_tag, net_type, f"seed_{seed}") if save else ""
         net = train_one(net_type, net_params, hp, rule, device, save, save_root)
-        logging.info(f"[{i}/{n}] Done: {label}  seed={seed}")
+        logging.info("[%s/%s] Done: %s  seed=%s", i, n, label, seed)
         nets[label] = net
 
     return evaluate_all(nets, hp, rule, device)
@@ -269,7 +283,7 @@ def run_comparison(rule, seeds, lr, save, save_path, device):
     """Returns dict: label -> list of accuracies (one per seed)."""
     all_accs = {label: [] for _, _, _, label in CONDITIONS}
     for s_idx, seed in enumerate(seeds, 1):
-        logging.info(f"\n{'='*50}\nSeed {seed}  ({s_idx}/{len(seeds)})\n{'='*50}")
+        logging.info("\n%s\nSeed %s  (%s/%s)\n%s", "=" * 50, seed, s_idx, len(seeds), "=" * 50)
         accs = run_one_seed(rule, seed, lr, save, save_path, device)
         for label, acc in accs.items():
             all_accs[label].append(acc)
@@ -278,10 +292,16 @@ def run_comparison(rule, seeds, lr, save, save_path, device):
 
 
 def _log_interim(all_accs, done, total):
-    logging.info(f"\n--- Results after {done}/{total} seeds ---")
+    logging.info("\n--- Results after %s/%s seeds ---", done, total)
     for label, accs in all_accs.items():
         if accs:
-            logging.info(f"  {label}: mean={np.mean(accs):.3f}  std={np.std(accs):.3f}  runs={accs}")
+            logging.info(
+                "  %s: mean=%.3f  std=%.3f  runs=%s",
+                label,
+                np.mean(accs),
+                np.std(accs),
+                accs,
+            )
 
 
 def significance_tests(all_accs):
@@ -296,7 +316,7 @@ def significance_tests(all_accs):
             t, p = stats.ttest_ind(all_accs[a], all_accs[b], equal_var=False)
             results[(a, b)] = (t, p)
             sig = "***" if p < 0.001 else "**" if p < 0.01 else "*" if p < 0.05 else "ns"
-            logging.info(f"  {a} vs {b}: t={t:.3f}, p={p:.4f} {sig}")
+            logging.info("  %s vs %s: t=%.3f, p=%.4f %s", a, b, t, p, sig)
     return results
 
 
@@ -334,7 +354,7 @@ def plot_comparison(all_accs, rule, save_dir="./figures/"):
     plt.tight_layout()
     fig_path = os.path.join(save_dir, f"compare_uniform_heteta_{rule}.png")
     plt.savefig(fig_path, dpi=150)
-    logging.info(f"Saved figure to {fig_path}")
+    logging.info("Saved figure to %s", fig_path)
     plt.show()
 
 
@@ -354,11 +374,12 @@ def get_compare_args():
 
 def run_eta_comparison():
     args = get_compare_args()
-    setup_logger(args.save_path)
+    setup_logger(os.path.join("log", "compare"))
+    logging.info("Starting uniform-versus-heterogeneous eta comparison")
     device = use_gpu()
 
     seeds = [args.seed + i for i in range(args.n_seeds)]
-    logging.info(f"Task: {args.rule}  |  seeds: {seeds}")
+    logging.info("Task: %s  |  seeds: %s", args.rule, seeds)
 
     all_accs = run_comparison(args.rule, seeds, args.lr, args.save, args.save_path, device)
 
@@ -406,7 +427,7 @@ def train_network_ngym(
 
     # Intitializes network and puts it on device
     if verbose:
-        logging.info(f"Using {device}...")
+        logging.info("Using %s...", device)
 
     if current_net is None:  # Creates a new network
         net = init_net(net_params, verbose=verbose, device=device)
@@ -586,6 +607,7 @@ def run_neurogym():
     args = get_neurogym_args()
     save_dir = os.path.join("./log/", args.net_type, args.param_type)
     setup_logger(save_dir)
+    logging.info("Starting NeuroGym experiment")
 
     kwargs = {"dt": 100}
     seq_len = 100

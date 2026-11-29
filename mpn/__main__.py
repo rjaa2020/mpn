@@ -1,6 +1,8 @@
 """Unified command-line entry point for MPN experiments and task tools."""
 
 import argparse
+import logging
+import os
 import sys
 
 from .experiments import (
@@ -9,6 +11,7 @@ from .experiments import (
     run_neurogym,
 )
 from .gui import run_context_gui, run_human_gui
+from .support import setup_logger
 
 COMMANDS = {
     "context": run_contextdelaydm,
@@ -36,7 +39,16 @@ def main():
     )
     parsed = parser.parse_args()
     sys.argv = [f"python -m mpn {parsed.command}", *parsed.args]
-    COMMANDS[parsed.command]()
+    if parsed.command in {"gui", "human"}:
+        log_dir = os.path.join("log", parsed.command)
+        setup_logger(log_dir)
+        logging.info("Starting %s command", parsed.command)
+
+    try:
+        COMMANDS[parsed.command]()
+    except Exception:
+        logging.exception("The %s command failed", parsed.command)
+        raise
 
 
 if __name__ == "__main__":

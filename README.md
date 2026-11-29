@@ -26,12 +26,21 @@ Use `python -m mpn --help` to list commands and
 from `mpn` or implementation helpers from modules such as `mpn.models` and
 `mpn.tasks`.
 
+See [EXPERIMENT_GUIDE.md](EXPERIMENT_GUIDE.md) for Mermaid diagrams, an
+overview of experiment/data flow, and instructions for adding a runner.
+
+Experiment and GUI commands log to the console and append to `log/<command>/stdout.txt`
+(NeuroGym logs additionally include the network and parameter type). Errors in
+CLI commands include a logged traceback; model and task progress uses Python's
+`logging` module rather than direct console prints.
+
 ## File Guide
 
 | File | What it does |
 |---|---|
 | AGENTS.md | Repository-wide implementation, validation, and reproducibility instructions for coding agents. |
 | `.github/copilot-instructions.md` | Concise repository instructions for GitHub Copilot. |
+| EXPERIMENT_GUIDE.md | Short guide to the experiment architecture, CLI, task support, and creating experiments. |
 | `mpn/analysis.py` | Fixed-point analysis helper for stateful networks. It freezes a trained network, optimizes hidden states, and reports fixed-point speeds and losses. |
 | architecture_parameter_counts.md | Notes the parameter counts for HebbFF, MPN, and HPN under different eta and lambda configurations. |
 | `mpn/experiments.py` | Context-delay training, eta comparisons, and NeuroGym experiment runners. |

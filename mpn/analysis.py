@@ -1,11 +1,12 @@
 # Based off code from: https://github.com/google-research/reverse-engineering-neural-networks/blob/master/renn/rnn/fixed_points.py
 
+import copy
+import logging
+
+import numpy as np
 import torch
 from torch import nn
 import torch.nn.functional as F
-
-import numpy as np
-import copy
 
 from scipy.spatial import distance
 
@@ -38,8 +39,10 @@ class fixedPointNetwork(nn.Module):
         # Parameters are states
         self.states = nn.Parameter(torch.tensor(init_states, dtype=torch.float))
 
-        print('FP Network - NetType: {}, Points size: {}'.format(
-            self.netType, self.states.shape)
+        logging.info(
+            "Fixed-point network: type=%s points_shape=%s",
+            self.netType,
+            self.states.shape,
         )
 
     def forward(self, x, currentStates=None):
@@ -79,7 +82,11 @@ class fixedPointNetwork(nn.Module):
     def find_fixed_points(self, inputs, steps, **kwargs):
 
         init_speeds = self.get_speeds(inputs)
-        print('Init speeds - Max: {:.2e} /Min: {:.2e}'.format(max(init_speeds), min(init_speeds)))
+        logging.info(
+            "Initial speeds: max=%.2e min=%.2e",
+            max(init_speeds),
+            min(init_speeds),
+        )
 
         self.optimizer = torch.optim.Adam(self.parameters(), lr=kwargs.pop('learningRate', 1e-3))
         printPeriod = kwargs.pop('printPeriod', 10)    
@@ -101,10 +108,14 @@ class fixedPointNetwork(nn.Module):
             self.optimizer.step()
 
             if step % printPeriod == 0:
-                print('  Step {} - Loss: {:.3e}'.format(step, loss.item())) 
+                logging.info("Fixed-point optimization step %d: loss=%.3e", step, loss.item())
 
         final_speeds = self.get_speeds(inputs)
-        print('Final speeds - Max: {:.2e} /Min: {:.2e}'.format(max(final_speeds), min(final_speeds)))
+        logging.info(
+            "Final speeds: max=%.2e min=%.2e",
+            max(final_speeds),
+            min(final_speeds),
+        )
 
         return self.states.detach(), loss_hist, final_speeds
 
@@ -223,7 +234,7 @@ def exclude_outliers(points, threshold=np.inf, verbose=False):
 
   # Log how many points were kept.
   if verbose:
-    print(f'Keeping {len(keep_indices)} out of {len(points)} points.')
+    logging.info("Keeping %d of %d fixed points.", len(keep_indices), len(points))
 
   return points[keep_indices]
 
