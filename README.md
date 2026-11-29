@@ -27,6 +27,7 @@ This repository contains experiments, models, and utilities for studying plastic
 |---|---|
 | analysis.py | Fixed-point analysis helper for stateful networks. It freezes a trained network, optimizes hidden states, and reports fixed-point speeds and losses. |
 | architecture_parameter_counts.md | Notes the parameter counts for HebbFF, MPN, and HPN under different eta and lambda configurations. |
+| basic_networks.py | Convenience constructors for basic feedforward memory, HebbFF, MPN, and HPN models. |
 | compare_uniform_vs_heteta.py | Runs a three-way comparison on contextdelaydm to isolate the effect of heterogeneous eta, optionally across multiple seeds, and plots the results. |
 | contextdelaydm_gui.py | Tkinter GUI for generating contextdelaydm and multidelaydm trials interactively and visualizing their inputs, targets, and metadata. |
 | FreeNet.py | Implements HPN, where the plastic matrix itself acts as the effective weight with no fixed backbone matrix. |
