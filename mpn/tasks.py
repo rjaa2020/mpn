@@ -1,14 +1,15 @@
-"""Collections of tasks."""
-
 from __future__ import division
-import six
-import numpy as np
 
-import torch
-import net_helpers
-import time
 import random
 import sys
+import time
+
+import numpy as np
+import six
+import torch
+
+
+# Task definitions and trial generation
 
 def get_rules(ruleset):
     return rules_dict[ruleset]
@@ -1837,7 +1838,7 @@ def convert_and_init_multitask_params(params):
     if task_params['randomize_inputs']:
         # If the conversion is not already generated, create it
         if 'randomize_matrix' not in task_params:
-            task_params['randomize_matrix'] = net_helpers.rand_weight_init(task_params['n_input'], n_input - n_rule_revise)
+            task_params['randomize_matrix'] = rand_weight_init(task_params['n_input'], n_input - n_rule_revise)
 
     params = task_params, train_params, net_params
 
@@ -2078,3 +2079,16 @@ def generate_trials_wrap(task_params,
         print(f"inputs_all: {inputs_all.shape}")
 
     return (inputs_all, labels_all, masks_all), (seq_lens_all, trials, rule_batch_idxs_all,)
+
+
+# Task initialization helper
+
+def rand_weight_init(n_in, n_out):
+    scale = np.sqrt(2.0 / n_in)
+    return np.random.randn(n_out, n_in) * scale
+
+
+def rand_weight_init(n_in, n_out):
+    """Initialize a task input matrix with variance scaled by input size."""
+    scale = np.sqrt(2.0 / n_in)
+    return np.random.randn(n_out, n_in) * scale

@@ -2,19 +2,379 @@ import argparse
 import logging
 import os
 
+import matplotlib.pyplot as plt
 import neurogym as ngym
 import numpy as np
 import torch
+from scipy import stats
 
-from plot_util import plot_acc, plot_norm_dm, plot_norm_readysetgo, plot_pattern_gif
-from utility import (
+from .support import (
+    convert_mpntask_dataset,
     convert_ngym_dataset,
     init_net,
     load_net,
+    plot_acc,
+    plot_norm_dm,
+    plot_norm_readysetgo,
+    plot_pattern_gif,
     save_net,
     setup_logger,
     use_gpu,
 )
+
+
+# Context-delay experiment
+
+NET_TYPES = ["HPN", "MPN", "HebbFF"]
+RULE = "contextdelaydm1"
+
+
+def build_hp(seed, rule):
+    n_eachring = 32
+    rules = [rule]
+    n_rule = len(rules)
+    n_fixate = 1       # fixate_off=False
+    num_ring = 2       # two sensory modalities
+    n_input = n_fixate + num_ring * n_eachring + n_rule   # 66
+    n_output = 1 + n_eachring                              # 33
+    rule_start = n_input - n_rule                          # 65
+
+    return {
+        "dt": 20,
+        "rng": np.random.RandomState(seed),
+        "n_eachring": n_eachring,
+        "rules": rules,
+        "rule_start": rule_start,
+        "n_input": n_input,
+        "n_output": n_output,
+        "loss_type": "xe",
+        "sigma_x": 0.01,
+        "in_out_mode": "high_dim",
+        "fixate_off": False,
+        "task_info": True,
+        "get_meta": False,
+        "tau": 200,
+        "alpha": 1 - 20 / 200,   # 0.9
+        "easy_task": False,
+    }
+
+
+def build_net_params(n_input, n_output, seed, lam_type, eta_type, lr):
+    return {
+        "n_inputs": n_input,
+        "n_hidden": 100,
+        "n_outputs": n_output,
+        "f_act": "tanh",
+        "f0_act": "linear",
+        "output_layer": "single",
+        "A_act": None,
+        "lam_type": lam_type,
+        "lam_clamp": 1,
+        "layer_bias": False,
+        "eta_type": eta_type,
+        "eta_force": None,
+        "hebb_type": "inputOutput",
+        "modulation_bounds": False,
+        "mod_bound_val": 0.1,
+        "trainable_state0": False,
+        "mp_type": "free",
+        "winp_rank": 1,
+        "train_mode": "seq_inf",
+        "weight_reg": "L1",
+        "reg_lambda": 1e-8,
+        "learning_rate": lr,
+        "hidden_bias": False,
+        "ro_bias": True,
+        "gradient_clip": 10,
+        "freeze_inputs": False,
+        "sparsification": 0.0,
+        "noise_type": "input",
+        "noise_scale": 0.1,
+        "validEarlyStop": True,
+        "accEarlyStop": 0.99,
+        "minMaxIter": (0, 10000),
+        "seed": seed,
+        "train_set_size": 3200,
+        "valid_set_size": 250,
+        "batch_size": 32,
+        "epochs": 40,
+    }
+
+
+def train_one(net_type, net_params, hp, rule, device, save, save_root):
+    net_params = dict(net_params)
+    net_params["netType"] = net_type
+    net_params["epochs"] = 0
+
+    logging.info(f"\n=== Training {net_type} on {rule} ===")
+    net = init_net(net_params, verbose=True, device=device)
+
+    validData, validMask, _ = convert_mpntask_dataset(
+        rule, hp, net_params["valid_set_size"], device
+    )
+
+    early_stop = False
+    new_thresh = True
+    while not early_stop:
+        net_params["epochs"] += 10
+        trainData, trainMask, _ = convert_mpntask_dataset(
+            rule, hp, net_params["train_set_size"], device
+        )
+        early_stop = net.fit(
+            "sequence",
+            epochs=net_params["epochs"],
+            trainData=trainData,
+            batchSize=net_params["batch_size"],
+            validBatch=validData[:],
+            learningRate=net_params["learning_rate"],
+            newThresh=new_thresh,
+            monitorFreq=50,
+            trainOutputMask=trainMask,
+            validOutputMask=validMask,
+            validStopThres=net_params["accEarlyStop"],
+            weightReg=net_params["weight_reg"],
+            regLambda=net_params["reg_lambda"],
+            gradientClip=net_params["gradient_clip"],
+            earlyStopValid=net_params["validEarlyStop"],
+            minMaxIter=net_params["minMaxIter"],
+        )
+        new_thresh = False
+
+    if save:
+        dataset_details = {
+            "rule": rule,
+            "n_input": hp["n_input"],
+            "n_output": hp["n_output"],
+            "dt": hp["dt"],
+        }
+        save_net(net, net_params, dataset_details, save_root, overwrite=False, verbose=True)
+
+    return net
+
+
+def evaluate_all(nets, hp, rule, device, n_test=1000):
+    testData, testMask, _ = convert_mpntask_dataset(rule, hp, n_test, device)
+    accs = {}
+    for net_type, net in nets.items():
+        db = net.evaluate_debug(testData[:], batchMask=testMask)
+        accs[net_type] = float(db["acc"])
+        logging.info(f"{net_type}: acc={accs[net_type]:.3f}")
+    return accs
+
+
+def plot_acc_simple(accs, rule, save_dir="./figures/"):
+    os.makedirs(save_dir, exist_ok=True)
+    fig, ax = plt.subplots(figsize=(5, 4))
+    net_types = list(accs.keys())
+    values = [accs[k] for k in net_types]
+    colors = ["#4C72B0", "#DD8452", "#55A868"]
+    bars = ax.bar(net_types, values, color=colors[:len(net_types)], width=0.5)
+    ax.set_ylim(0, 1.05)
+    ax.set_ylabel("Accuracy")
+    ax.set_title(f"Final accuracy on {rule}")
+    ax.axhline(0.75, color="gray", linestyle="--", linewidth=1, label="Chance (ignore context)")
+    ax.legend(fontsize=8)
+    for bar, val in zip(bars, values):
+        ax.text(bar.get_x() + bar.get_width() / 2, val + 0.01, f"{val:.3f}",
+                ha="center", va="bottom", fontsize=9)
+    plt.tight_layout()
+    fig_path = os.path.join(save_dir, f"acc_{rule}.png")
+    plt.savefig(fig_path, dpi=150)
+    logging.info(f"Saved accuracy plot to {fig_path}")
+    plt.show()
+
+
+def get_context_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--train", action="store_true")
+    parser.add_argument("--save", action="store_true")
+    parser.add_argument("--save_path", default="./saved_nets/")
+    parser.add_argument("--rule", default=RULE,
+                        choices=["contextdelaydm1", "contextdelaydm2"])
+    parser.add_argument("--param_type", default="scalar",
+                        choices=["scalar", "matrix", "eta_scalar_lam_mat", "eta_mat_lam_scalar"])
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--plot_acc", action="store_true")
+    parser.add_argument("--seed", type=int, default=1003)
+    return parser.parse_args()
+
+
+def run_contextdelaydm():
+    args = get_context_args()
+    setup_logger(args.save_path)
+    device = use_gpu()
+
+    param_type_map = {
+        "scalar":           ("scalar", "scalar"),
+        "matrix":           ("matrix", "matrix"),
+        "eta_scalar_lam_mat": ("matrix", "scalar"),
+        "eta_mat_lam_scalar": ("scalar", "matrix"),
+    }
+    lam_type, eta_type = param_type_map[args.param_type]
+
+    hp = build_hp(args.seed, args.rule)
+    logging.info(f"Task: {args.rule}  |  n_input={hp['n_input']}  n_output={hp['n_output']}")
+
+    net_params = build_net_params(
+        hp["n_input"], hp["n_output"], args.seed, lam_type, eta_type, args.lr
+    )
+
+    nets = {}
+    if args.train:
+        for net_type in NET_TYPES:
+            save_root = os.path.join(args.save_path, args.param_type, net_type) if args.save else ""
+            nets[net_type] = train_one(
+                net_type, net_params, hp, args.rule, device, args.save, save_root
+            )
+
+    if args.plot_acc and nets:
+        accs = evaluate_all(nets, hp, args.rule, device)
+        plot_acc_simple(accs, args.rule)
+
+
+# Eta comparison experiment
+
+CONDITIONS = [
+    ("HPN", "scalar", "scalar",  "HPN uniform"),
+    ("HPN", "scalar", "matrix",  "HPN het-η"),
+    ("MPN", "scalar", "scalar",  "MPN uniform"),
+]
+
+COLORS = {
+    "HPN uniform": "#4C72B0",
+    "HPN het-η":   "#DD8452",
+    "MPN uniform": "#55A868",
+}
+
+
+def run_one_seed(rule, seed, lr, save, save_path, device):
+    hp = build_hp(seed, rule)
+    nets = {}
+    n = len(CONDITIONS)
+    for i, (net_type, lam_type, eta_type, label) in enumerate(CONDITIONS, 1):
+        logging.info(f"\n[{i}/{n}] Condition: {label}  seed={seed}  (lam={lam_type}, eta={eta_type})")
+        net_params = build_net_params(
+            hp["n_input"], hp["n_output"], seed, lam_type, eta_type, lr
+        )
+        param_tag = f"lam_{lam_type}_eta_{eta_type}"
+        save_root = os.path.join(save_path, param_tag, net_type, f"seed_{seed}") if save else ""
+        net = train_one(net_type, net_params, hp, rule, device, save, save_root)
+        logging.info(f"[{i}/{n}] Done: {label}  seed={seed}")
+        nets[label] = net
+
+    return evaluate_all(nets, hp, rule, device)
+
+
+def run_comparison(rule, seeds, lr, save, save_path, device):
+    """Returns dict: label -> list of accuracies (one per seed)."""
+    all_accs = {label: [] for _, _, _, label in CONDITIONS}
+    for s_idx, seed in enumerate(seeds, 1):
+        logging.info(f"\n{'='*50}\nSeed {seed}  ({s_idx}/{len(seeds)})\n{'='*50}")
+        accs = run_one_seed(rule, seed, lr, save, save_path, device)
+        for label, acc in accs.items():
+            all_accs[label].append(acc)
+        _log_interim(all_accs, s_idx, len(seeds))
+    return all_accs
+
+
+def _log_interim(all_accs, done, total):
+    logging.info(f"\n--- Results after {done}/{total} seeds ---")
+    for label, accs in all_accs.items():
+        if accs:
+            logging.info(f"  {label}: mean={np.mean(accs):.3f}  std={np.std(accs):.3f}  runs={accs}")
+
+
+def significance_tests(all_accs):
+    """Pairwise Welch t-tests between all condition pairs."""
+    labels = list(all_accs.keys())
+    results = {}
+    for i in range(len(labels)):
+        for j in range(i + 1, len(labels)):
+            a, b = labels[i], labels[j]
+            if len(all_accs[a]) < 2 or len(all_accs[b]) < 2:
+                continue
+            t, p = stats.ttest_ind(all_accs[a], all_accs[b], equal_var=False)
+            results[(a, b)] = (t, p)
+            sig = "***" if p < 0.001 else "**" if p < 0.01 else "*" if p < 0.05 else "ns"
+            logging.info(f"  {a} vs {b}: t={t:.3f}, p={p:.4f} {sig}")
+    return results
+
+
+def plot_comparison(all_accs, rule, save_dir="./figures/"):
+    os.makedirs(save_dir, exist_ok=True)
+    labels = list(all_accs.keys())
+    means = [np.mean(all_accs[k]) for k in labels]
+    stds  = [np.std(all_accs[k])  for k in labels]
+    colors = [COLORS[k] for k in labels]
+    n_seeds = len(all_accs[labels[0]])
+
+    fig, ax = plt.subplots(figsize=(5, 4))
+    bars = ax.bar(labels, means, color=colors, width=0.5, yerr=stds if n_seeds > 1 else None,
+                  capsize=4, error_kw={"linewidth": 1.2})
+
+    if n_seeds > 1:
+        for k in labels:
+            x_pos = labels.index(k)
+            ax.scatter([x_pos] * len(all_accs[k]), all_accs[k],
+                       color="black", s=20, zorder=3, alpha=0.6)
+
+    ax.set_ylim(0, 1.05)
+    ax.set_ylabel("Accuracy")
+    title = f"Uniform vs het-η HPN on {rule}"
+    if n_seeds > 1:
+        title += f"  (n={n_seeds} seeds)"
+    ax.set_title(title)
+    ax.axhline(0.75, color="gray", linestyle="--", linewidth=1, label="Chance (ignore context)")
+    ax.legend(fontsize=8)
+
+    for bar, mean in zip(bars, means):
+        ax.text(bar.get_x() + bar.get_width() / 2, mean + (max(stds) if n_seeds > 1 else 0) + 0.02,
+                f"{mean:.3f}", ha="center", va="bottom", fontsize=9)
+
+    plt.tight_layout()
+    fig_path = os.path.join(save_dir, f"compare_uniform_heteta_{rule}.png")
+    plt.savefig(fig_path, dpi=150)
+    logging.info(f"Saved figure to {fig_path}")
+    plt.show()
+
+
+def get_compare_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rule", default="contextdelaydm1",
+                        choices=["contextdelaydm1", "contextdelaydm2"])
+    parser.add_argument("--seed", type=int, default=1003,
+                        help="Base seed. With --n_seeds>1, uses seed, seed+1, seed+2, ...")
+    parser.add_argument("--n_seeds", type=int, default=1,
+                        help="Number of random seeds to run per condition")
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--save", action="store_true")
+    parser.add_argument("--save_path", default="./saved_nets/")
+    return parser.parse_args()
+
+
+def run_eta_comparison():
+    args = get_compare_args()
+    setup_logger(args.save_path)
+    device = use_gpu()
+
+    seeds = [args.seed + i for i in range(args.n_seeds)]
+    logging.info(f"Task: {args.rule}  |  seeds: {seeds}")
+
+    all_accs = run_comparison(args.rule, seeds, args.lr, args.save, args.save_path, device)
+
+    logging.info("\n--- Final Results ---")
+    _log_interim(all_accs, len(seeds), len(seeds))
+
+    if len(seeds) > 1:
+        logging.info("\n--- Significance Tests (Welch t-test) ---")
+        sig_results = significance_tests(all_accs)
+    else:
+        sig_results = None
+
+    plot_comparison(all_accs, args.rule)
+
+
+# NeuroGym experiment
 
 PARAM_TYPE = ["scalar", "matrix", "eta_scalar_lam_mat", "eta_mat_lam_scalar"]
 
@@ -161,7 +521,7 @@ tasks_masks = {
 }
 
 
-def get_args():
+def get_neurogym_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--train", action="store_true", help="whether to train the network."
@@ -222,8 +582,8 @@ def get_args():
     return args
 
 
-def main():
-    args = get_args()
+def run_neurogym():
+    args = get_neurogym_args()
     save_dir = os.path.join("./log/", args.net_type, args.param_type)
     setup_logger(save_dir)
 
@@ -502,7 +862,3 @@ def main():
             )
     if args.plot_acc:
         plot_acc(load_idx_names, tasks, accs, n_trials)
-
-
-if __name__ == "__main__":
-    main()

@@ -16,9 +16,9 @@ in the forward pass:
 
 | Architecture | Effective weight | Code |
 |---|---|---|
-| **HebbFF** | `W_eff = W1 + A(t)` (additive) | [plastic_base.py](plastic_base.py), [HebbFF.py](HebbFF.py) |
-| **MPN** | `W_eff = W1 ⊙ (1 + A(t))` (multiplicative) | [plastic_base.py](plastic_base.py), [MPN.py](MPN.py) |
-| **HPN** | `W_eff = M(t)` (no fixed backbone) | [FreeNet.py](FreeNet.py) |
+| **HebbFF** | `W_eff = W1 + A(t)` (additive) | [models.py](mpn/models.py) |
+| **MPN** | `W_eff = W1 ⊙ (1 + A(t))` (multiplicative) | [models.py](mpn/models.py) |
+| **HPN** | `W_eff = M(t)` (no fixed backbone) | [models.py](mpn/models.py) |
 
 HebbFF and MPN both keep a trained, fixed base weight `W1` — plasticity sits
 on top of it, either by addition or multiplicative gating. HPN drops `W1`
@@ -48,9 +48,8 @@ experiments referenced here, so they're omitted below for clarity.)
 ## 2. Where the parameters come from
 
 For a layer mapping `Nx` inputs → `Nh` hidden units, the relevant code is
-`init_hebb()` in [plastic_base.py:205-262](plastic_base.py#L205-L262) (for
-HebbFF/MPN) and `init_sm_matrix()` in
-[FreeNet.py:220-260](FreeNet.py#L220-L260) (for HPN). Both register `_eta`
+`init_hebb()` and `init_sm_matrix()` in
+[models.py](mpn/models.py) register `_eta`
 and `_lam` as `nn.Parameter`s whose shape depends on `etaType`/`lamType`:
 
 | Type | Shape | Count |
@@ -68,7 +67,7 @@ and `_lam` as `nn.Parameter`s whose shape depends on `etaType`/`lamType`:
 | `_eta` | per config (see below) | per config | per config |
 | `_lam` | per config | per config | per config |
 
-The crucial line is `plastic_base.py:165-167` / `FreeNet.py:161-163`:
+The crucial line is in [models.py](mpn/models.py):
 
 ```python
 self.A0 = nn.Parameter(torch.tensor(W2[0], ...), requires_grad=False)

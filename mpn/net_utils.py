@@ -937,7 +937,7 @@ class Autosave:
 
 def load_from_file(fname, NetClass=None, dims=None):
     """If NetClass and dims not provided, filename format must be of the format NetName[dims]*.pkl
-    where NetName is the name of a class in networks.py, dims is a comma-separated list of integers,
+    where NetName is the name of a class in mpn.models, dims is a comma-separated list of integers,
     * can be anything, and .pkl is literal e.g. HebbNet[25,50,1]_R=1.pkl"""
     folder, filename = os.path.split(fname)
 
@@ -947,7 +947,7 @@ def load_from_file(fname, NetClass=None, dims=None):
             idx = filename.find("_")
         if idx == -1:
             raise ValueError("Invalid filename")
-        NetClass = getattr(importlib.import_module("networks"), filename[:idx])
+        NetClass = getattr(importlib.import_module("mpn.models"), filename[:idx])
 
     if dims is None:
         dims = filename[filename.find("[") + 1 : filename.find("]")]
